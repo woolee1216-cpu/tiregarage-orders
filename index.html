@@ -28,8 +28,8 @@ body{background:var(--bg);color:var(--fg);font:15px/1.55 var(--font);
 h1{margin:0;font-size:24px;letter-spacing:-.01em;text-wrap:balance}
 .lede{margin:4px 0 0;color:var(--muted)}
 .lede b{color:var(--fg);font-variant-numeric:tabular-nums}
-.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-@media (max-width:560px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+@media (max-width:760px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:0}
 .tile .lab{font-size:13px;color:var(--muted)}
 .tile .num{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
@@ -78,6 +78,7 @@ tr.cancel td{color:var(--muted);text-decoration:line-through;text-decoration-col
   </header>
   <section class="tiles">
     <div class="tile"><div class="lab">오늘 주문</div><div class="num" id="kTotal">—</div></div>
+    <div class="tile"><div class="lab">오늘 입금완료</div><div class="num" id="kPaid">—</div></div>
     <div class="tile warn"><div class="lab">확인 필요</div><div class="num" id="kNeed">—</div></div>
     <div class="tile"><div class="lab">재고 확인됨</div><div class="num" id="kOk">—</div></div>
     <div class="tile"><div class="lab">취소</div><div class="num" id="kCancel">—</div></div>
@@ -86,6 +87,7 @@ tr.cancel td{color:var(--muted);text-decoration:line-through;text-decoration-col
     <button type="button" class="btn" data-day="today" aria-pressed="true">오늘</button>
     <button type="button" class="btn" data-day="yday" aria-pressed="false">어제</button>
     <button type="button" class="btn" data-day="all" aria-pressed="false">이틀 모두</button>
+    <button type="button" class="btn" id="paidOnly" aria-pressed="false">입금완료만</button>
     <button type="button" class="btn" id="needOnly" aria-pressed="false">확인 필요만</button>
     <input class="search" id="q" type="search" placeholder="상품·규격·주문번호 찾기 (예: 2454518)" aria-label="찾기">
   </div>
@@ -119,7 +121,7 @@ tr.cancel td{color:var(--muted);text-decoration:line-through;text-decoration-col
 (function(){
   const $=(id)=>document.getElementById(id);
   const KEY='tg-orders-pw';
-  let pw=null, rows=[], view={day:'today',need:false,q:''};
+  let pw=null, rows=[], view={day:'today',need:false,paid:false,q:''};
   const store={get(){try{return localStorage.getItem(KEY)}catch(e){return null}},set(v){try{localStorage.setItem(KEY,v)}catch(e){}},del(){try{localStorage.removeItem(KEY)}catch(e){}}};
   const b64=(s)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
   async function decrypt(enc,pass){
@@ -137,6 +139,7 @@ tr.cancel td{color:var(--muted);text-decoration:line-through;text-decoration-col
   }
   const kstToday=()=>new Date(Date.now()+9*3600*1000).toISOString().slice(0,10);
   const isNeed=(r)=>/확인 필요|못 찾음|수량 -/.test(r.check||'');
+  const isPaid=(r)=>r.status==='입금완료'; /* 입금 확인돼 아직 출고 전인 주문. 출고되면 상태가 배송중으로 바뀌어 목록에서 빠짐 */
   function fmtAt(s){const d=new Date(s);return isNaN(d)?s:d.toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});}
   function render(){
     const today=kstToday();
@@ -145,11 +148,13 @@ tr.cancel td{color:var(--muted);text-decoration:line-through;text-decoration-col
     $('lTotal').textContent=$('kTotal').textContent=t.length;
     $('lNeed').textContent=$('kNeed').textContent=need;
     $('kOk').textContent=t.length-need-cancel; $('kCancel').textContent=cancel;
+    $('kPaid').textContent=t.filter(isPaid).length;
     let list=rows.filter(r=>view.day==='all'||(view.day==='today'?r.date===today:r.date!==today));
+    if(view.paid) list=list.filter(isPaid);
     if(view.need) list=list.filter(isNeed);
     if(view.q){const q=view.q.toLowerCase().replace(/\s+/g,''); list=list.filter(r=>(String(r.order)+(r.maker||'')+(r.product||'')+(r.product||'').replace(/\D/g,'')).toLowerCase().replace(/\s+/g,'').includes(q));}
     const tb=$('rows'); tb.replaceChildren();
-    if(!list.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=9;td.textContent=view.need?'확인이 필요한 주문이 없습니다.':'주문이 없습니다.';tr.append(td);tb.append(tr);return;}
+    if(!list.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=9;td.textContent=view.paid?'입금완료 상태인 주문이 없습니다.':view.need?'확인이 필요한 주문이 없습니다.':'주문이 없습니다.';tr.append(td);tb.append(tr);return;}
     for(const r of list){
       const tr=document.createElement('tr'); if(r.check==='취소') tr.className='cancel'; else if(isNeed(r)) tr.className='need';
       const c=(txt,cls)=>{const td=document.createElement('td'); if(cls) td.className=cls; td.textContent=txt==null?'':String(txt); tr.append(td);};
@@ -174,6 +179,7 @@ tr.cancel td{color:var(--muted);text-decoration:line-through;text-decoration-col
   }
   $('lock').addEventListener('submit',(ev)=>{ev.preventDefault(); open($('pw').value.trim(),$('rem').checked);});
   document.querySelectorAll('[data-day]').forEach(b=>b.addEventListener('click',()=>{view.day=b.dataset.day;document.querySelectorAll('[data-day]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));render();}));
+  $('paidOnly').addEventListener('click',()=>{view.paid=!view.paid;$('paidOnly').setAttribute('aria-pressed',String(view.paid));render();});
   $('needOnly').addEventListener('click',()=>{view.need=!view.need;$('needOnly').setAttribute('aria-pressed',String(view.need));render();});
   $('q').addEventListener('input',()=>{view.q=$('q').value.trim();render();});
   $('logout').addEventListener('click',()=>{store.del();location.reload();});
