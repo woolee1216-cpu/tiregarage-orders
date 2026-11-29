@@ -28,7 +28,7 @@ body{background:var(--bg);color:var(--fg);font:15px/1.55 var(--font);
 h1{margin:0;font-size:24px;letter-spacing:-.01em;text-wrap:balance}
 .lede{margin:4px 0 0;color:var(--muted)}
 .lede b{color:var(--fg);font-variant-numeric:tabular-nums}
-.tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
 @media (max-width:760px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:0}
 .tile .lab{font-size:13px;color:var(--muted)}
@@ -59,6 +59,15 @@ tr.cancel td{color:var(--muted);text-decoration:line-through;text-decoration-col
 .lock .err{color:var(--bad);font-size:14px;min-height:1.2em;margin:0}
 .lock label.rem{font-size:14px;color:var(--muted);display:flex;gap:6px;align-items:center}
 .stale{color:var(--bad);font-weight:600}
+tr.day td{background:var(--bg);font-weight:700;color:var(--fg);padding:10px;border-bottom:1px solid var(--line)}
+tr.day td span{font-weight:400;color:var(--muted);margin-left:8px}
+tr.done td{opacity:.55}
+tr.done td.ck{opacity:1}
+td.ck{white-space:nowrap}
+td.ck input{width:22px;height:22px;vertical-align:middle;accent-color:var(--accent);cursor:pointer}
+td.ck small{display:block;color:var(--muted);font-size:12px}
+.who{font:inherit;font-size:14px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--fg);width:9em}
+.note{font-size:13px;color:var(--muted);margin:0}
 </style>
 </head>
 <body>
@@ -82,18 +91,22 @@ tr.cancel td{color:var(--muted);text-decoration:line-through;text-decoration-col
     <div class="tile warn"><div class="lab">확인 필요</div><div class="num" id="kNeed">—</div></div>
     <div class="tile"><div class="lab">재고 확인됨</div><div class="num" id="kOk">—</div></div>
     <div class="tile"><div class="lab">취소</div><div class="num" id="kCancel">—</div></div>
+    <div class="tile warn"><div class="lab">4일 입금 주문 중 확인 안 함</div><div class="num" id="kTodo">—</div></div>
   </section>
   <div class="bar" role="group" aria-label="보기">
-    <button type="button" class="btn" data-day="today" aria-pressed="true">오늘</button>
+    <button type="button" class="btn" data-day="today" aria-pressed="false">오늘</button>
     <button type="button" class="btn" data-day="yday" aria-pressed="false">어제</button>
-    <button type="button" class="btn" data-day="all" aria-pressed="false">이틀 모두</button>
-    <button type="button" class="btn" id="paidOnly" aria-pressed="false">입금완료만</button>
+    <button type="button" class="btn" data-day="all" aria-pressed="true">4일 모두</button>
+    <button type="button" class="btn" id="paidOnly" aria-pressed="true">입금 완료 주문만</button>
+    <button type="button" class="btn" id="todoOnly" aria-pressed="false">확인 안 한 것만</button>
     <button type="button" class="btn" id="needOnly" aria-pressed="false">확인 필요만</button>
+    <input class="who" id="who" type="text" placeholder="확인하는 사람" aria-label="확인하는 사람 이름">
     <input class="search" id="q" type="search" placeholder="상품·규격·주문번호 찾기 (예: 2454518)" aria-label="찾기">
   </div>
+  <p class="note" id="ckNote"></p>
   <div class="box">
     <table>
-      <thead><tr><th>주문 시각</th><th>주문번호</th><th>상품</th><th>연식</th><th class="n">수량</th><th>출처(메모 숫자)</th><th>출처 재고</th><th class="n">지금 판매수량</th><th>확인</th></tr></thead>
+      <thead><tr><th>확인</th><th>주문 시각</th><th>주문번호</th><th>상품</th><th>연식</th><th class="n">수량</th><th>출처(메모 숫자)</th><th>출처 재고</th><th class="n">지금 판매수량</th><th>확인</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </div>
@@ -113,7 +126,7 @@ tr.cancel td{color:var(--muted);text-decoration:line-through;text-decoration-col
       <dt>13·14·15</dt><dd>황제·대구·미치다 — 매장 확인</dd>
       <dt>00</dt><dd>출처 불명 — 반드시 확인</dd>
     </dl>
-    <p>고객 이름·주소·연락처는 이 판에 없습니다. 월~토 8~18시는 3분마다, 월~금 18~23시는 1시간마다 자동으로 새로 채워집니다. <button type="button" class="btn" id="logout">이 기기에서 비밀번호 지우기</button></p>
+    <p>고객 이름·주소·연락처는 이 판에 없습니다. 최근 4일(오늘 포함) 주문을 보여 줍니다. 월~토 8~18시는 3분마다, 월~금 18~23시는 1시간마다 자동으로 새로 채워집니다. <button type="button" class="btn" id="logout">이 기기에서 비밀번호 지우기</button></p>
   </details>
 </main>
 
@@ -121,7 +134,8 @@ tr.cancel td{color:var(--muted);text-decoration:line-through;text-decoration-col
 (function(){
   const $=(id)=>document.getElementById(id);
   const KEY='tg-orders-pw';
-  let pw=null, rows=[], view={day:'today',need:false,paid:false,q:''};
+  let pw=null, rows=[], sb=null, CK={}, ckShared=false, view={day:'all',need:false,paid:true,todo:false,q:''};
+  const LCK='tg-orders-checks', WHO='tg-orders-who';
   const store={get(){try{return localStorage.getItem(KEY)}catch(e){return null}},set(v){try{localStorage.setItem(KEY,v)}catch(e){}},del(){try{localStorage.removeItem(KEY)}catch(e){}}};
   const b64=(s)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
   async function decrypt(enc,pass){
@@ -139,7 +153,23 @@ tr.cancel td{color:var(--muted);text-decoration:line-through;text-decoration-col
   }
   const kstToday=()=>new Date(Date.now()+9*3600*1000).toISOString().slice(0,10);
   const isNeed=(r)=>/확인 필요|못 찾음|수량 -/.test(r.check||'');
-  const isPaid=(r)=>r.status==='입금완료'; /* 입금 확인돼 아직 출고 전인 주문. 출고되면 상태가 배송중으로 바뀌어 목록에서 빠짐 */
+  const isPaid=(r)=>!/취소|대기|재고없음/.test(r.status||'')&&/입금완료|주문확인|배송|구매확정|출고|상품미도착|부분반품/.test(r.status||''); /* 11/29: 입금된 주문 전부(입금완료·주문확인·배송중·배송완료·구매확정 등) */
+  const lget=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k)||'null');return v==null?d:v}catch(e){return d}}, lset=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+  /* 확인 체크: 메신저 Supabase 의 order_checks 표(직원 공용). 표가 아직 없으면 이 기기에만 저장 */
+  async function sbReq(path,opt={}){ const r=await fetch(sb.url+'/rest/v1/'+path,{...opt,headers:{apikey:sb.key,Authorization:'Bearer '+sb.key,'Content-Type':'application/json',...(opt.headers||{})}}); if(!r.ok) throw new Error(String(r.status)); return r.status===204||r.status===201?null:r.json().catch(()=>null); }
+  async function loadChecks(){
+    const local=lget(LCK,{});
+    if(sb){ try{ const ids=[...new Set(rows.map(r=>String(r.order)))]; const got={};
+        if(ids.length){ const d=await sbReq('order_checks?select=order_no,checked,by_name,at&order_no=in.('+ids.map(encodeURIComponent).join(',')+')'); for(const x of d||[]) if(x.checked) got[x.order_no]={by:x.by_name,at:x.at}; }
+        ckShared=true; CK=got; }catch(e){ ckShared=false; CK=local; } } else { ckShared=false; CK=local; }
+    $('ckNote').textContent=ckShared?'확인 체크는 직원 모두에게 같이 보입니다.':'확인 체크가 지금은 이 기기에만 저장됩니다 (공용 저장 칸 준비 중).';
+  }
+  async function setCheck(order,on){
+    const who=($('who').value||'').trim(); const at=new Date().toISOString();
+    if(on) CK[order]={by:who,at}; else delete CK[order]; render();
+    if(ckShared){ try{ await sbReq('order_checks?on_conflict=order_no',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({order_no:order,checked:on,by_name:who,at})}); }catch(e){ alert('체크 저장 실패 — 인터넷 연결을 확인하세요.'); } }
+    else { const l=lget(LCK,{}); if(on) l[order]=CK[order]; else delete l[order]; lset(LCK,l); }
+  }
   function fmtAt(s){const d=new Date(s);return isNaN(d)?s:d.toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});}
   function render(){
     const today=kstToday();
@@ -149,14 +179,24 @@ tr.cancel td{color:var(--muted);text-decoration:line-through;text-decoration-col
     $('lNeed').textContent=$('kNeed').textContent=need;
     $('kOk').textContent=t.length-need-cancel; $('kCancel').textContent=cancel;
     $('kPaid').textContent=t.filter(isPaid).length;
+    $('kTodo').textContent=rows.filter(r=>isPaid(r)&&!CK[r.order]).length;
     let list=rows.filter(r=>view.day==='all'||(view.day==='today'?r.date===today:r.date!==today));
     if(view.paid) list=list.filter(isPaid);
+    if(view.todo) list=list.filter(r=>!CK[r.order]);
+    list=list.slice().sort((a,b)=>String(b.time).localeCompare(String(a.time)));
     if(view.need) list=list.filter(isNeed);
     if(view.q){const q=view.q.toLowerCase().replace(/\s+/g,''); list=list.filter(r=>(String(r.order)+(r.maker||'')+(r.product||'')+(r.product||'').replace(/\D/g,'')).toLowerCase().replace(/\s+/g,'').includes(q));}
     const tb=$('rows'); tb.replaceChildren();
-    if(!list.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=9;td.textContent=view.paid?'입금완료 상태인 주문이 없습니다.':view.need?'확인이 필요한 주문이 없습니다.':'주문이 없습니다.';tr.append(td);tb.append(tr);return;}
+    if(!list.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=10;td.textContent=view.todo?'확인 안 한 주문이 없습니다.':view.paid?'입금완료 상태인 주문이 없습니다.':view.need?'확인이 필요한 주문이 없습니다.':'주문이 없습니다.';tr.append(td);tb.append(tr);return;}
+    const WD='일월화수목금토'; let lastDay='';
     for(const r of list){
-      const tr=document.createElement('tr'); if(r.check==='취소') tr.className='cancel'; else if(isNeed(r)) tr.className='need';
+      if(r.date!==lastDay){ lastDay=r.date; const dl=list.filter(x=>x.date===r.date); const h=document.createElement('tr'); h.className='day'; const td=document.createElement('td'); td.colSpan=10;
+        const wd=new Date(r.date+'T00:00:00Z').getUTCDay(); td.textContent=(+r.date.slice(5,7))+'월 '+(+r.date.slice(8,10))+'일 ('+WD[wd]+')'+(r.date===today?' · 오늘':'');
+        const sp=document.createElement('span'); sp.textContent=dl.length+'건 · 확인 '+dl.filter(x=>CK[x.order]).length+'건'; td.append(sp); h.append(td); tb.append(h); }
+      const tr=document.createElement('tr'); if(r.check==='취소') tr.className='cancel'; else if(isNeed(r)) tr.className='need'; if(CK[r.order]) tr.classList.add('done');
+      { const td=document.createElement('td'); td.className='ck'; const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=!!CK[r.order]; cb.setAttribute('aria-label','주문 '+r.order+' 확인');
+        cb.addEventListener('change',()=>setCheck(String(r.order),cb.checked)); td.append(cb);
+        if(CK[r.order]){ const sm=document.createElement('small'); const c=CK[r.order]; sm.textContent=((c.by||'')+' '+(c.at?fmtAt(c.at):'')).trim(); td.append(sm); } tr.append(td); }
       const c=(txt,cls)=>{const td=document.createElement('td'); if(cls) td.className=cls; td.textContent=txt==null?'':String(txt); tr.append(td);};
       c(String(r.time||'').slice(5),'t'); c(r.order,'t'); c(((r.maker?r.maker+' ':'')+(r.product||'')).trim()); c(r.dot);
       c(r.qty?r.qty+'본':'','n'); c(r.source?r.source+(r.codes?' ('+r.codes+')':''):''); c(r.stock,'stock'); c(r.now==null?'':r.now,'n');
@@ -166,20 +206,22 @@ tr.cancel td{color:var(--muted);text-decoration:line-through;text-decoration-col
     }
   }
   async function refresh(){
-    try{ const {d,at}=await load(pw); rows=d.rows||[]; const m=(d.meta||[]).find(x=>x.label==='만든 때'); const when=m?m.value:at;
+    try{ const {d,at}=await load(pw); rows=d.rows||[]; sb=d.sb||null; await loadChecks(); const m=(d.meta||[]).find(x=>x.label==='만든 때'); const when=m?m.value:at;
       $('lAt').textContent=fmtAt(when); $('lStale').hidden=!(Date.now()-new Date(when).getTime()>3600*1000); render();
     }catch(e){ if(e.bad){ store.del(); location.reload(); } }
   }
   async function open(pass,remember){
     $('err').textContent='여는 중…';
-    try{ const {d,at}=await load(pass); pw=pass; if(remember) store.set(pass); rows=d.rows||[];
+    try{ const {d,at}=await load(pass); pw=pass; if(remember) store.set(pass); rows=d.rows||[]; sb=d.sb||null; await loadChecks();
       const m=(d.meta||[]).find(x=>x.label==='만든 때'); const when=m?m.value:at; $('lAt').textContent=fmtAt(when); $('lStale').hidden=!(Date.now()-new Date(when).getTime()>3600*1000);
-      $('lock').hidden=true; $('app').hidden=false; render(); setInterval(refresh,120000);
+      $('lock').hidden=true; $('app').hidden=false; render(); setInterval(refresh,30000);
     }catch(e){ $('err').textContent=e.message; if(e.bad) store.del(); }
   }
   $('lock').addEventListener('submit',(ev)=>{ev.preventDefault(); open($('pw').value.trim(),$('rem').checked);});
   document.querySelectorAll('[data-day]').forEach(b=>b.addEventListener('click',()=>{view.day=b.dataset.day;document.querySelectorAll('[data-day]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));render();}));
   $('paidOnly').addEventListener('click',()=>{view.paid=!view.paid;$('paidOnly').setAttribute('aria-pressed',String(view.paid));render();});
+  $('todoOnly').addEventListener('click',()=>{view.todo=!view.todo;$('todoOnly').setAttribute('aria-pressed',String(view.todo));render();});
+  $('who').value=lget(WHO,'')||''; $('who').addEventListener('input',()=>lset(WHO,$('who').value.trim()));
   $('needOnly').addEventListener('click',()=>{view.need=!view.need;$('needOnly').setAttribute('aria-pressed',String(view.need));render();});
   $('q').addEventListener('input',()=>{view.q=$('q').value.trim();render();});
   $('logout').addEventListener('click',()=>{store.del();location.reload();});
